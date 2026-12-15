@@ -5,7 +5,7 @@ Dùng `sh` (điều phối), `yml` (GitHub workflow) và `py` (train/đánh giá
 
 ## Cách dùng
 1. Tạo repo, đẩy toàn bộ thư mục này lên. Bật *Settings → Actions → Workflow permissions → Read and write*.
-2. (Tuỳ chọn) đặt Variable `MICROAST_WEIGHTS_URL` = link tải trọng số MicroAST gốc (nếu repo gốc không kèm).
+2. Không cần link trọng số: repo MicroAST gốc đã kèm sẵn trong thư mục `models/` (Setup tự lấy). `weights_url` chỉ dùng nếu bạn muốn trọng số khác.
 3. Chạy workflow **Setup** một lần: tải code, trọng số gốc, COCO + DIV2K (content), WikiArt + DTD (style) → Release `resources`.
 4. Chạy workflow **Automatic Training**, chọn `30`, `60` hoặc `detailed` (300 phút). Hết giờ nó tự bắn workflow kế tiếp, nối tiếp đến khi đạt điều kiện dừng.
 5. Mỗi round tạo Release `round-N`: `report.md` (thông số + chỉ số), `report_images.zip` (20 ảnh: nội dung | style | MicroAST gốc | MicroAST-Plus) và `MicroAST-Plus.onnx`.

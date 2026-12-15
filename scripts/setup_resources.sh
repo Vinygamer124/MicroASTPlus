@@ -4,7 +4,7 @@ set -euo pipefail
 WEIGHTS_URL="${WEIGHTS_URL:-}"
 bash scripts/fetch_microast.sh | tee setup_commit.txt
 # Ghi lại API MicroAST để dễ chỉnh src/adapter.py nếu cần
-grep -nE "^(class|def) |def forward" third_party/MicroAST/net.py > microast_api.txt || true
+grep -nE "^(class|def) |def forward" third_party/MicroAST/net_microAST.py > microast_api.txt || true
 
 mkdir -p models_orig
 if [ -n "$WEIGHTS_URL" ]; then
