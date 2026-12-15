@@ -1,0 +1,33 @@
+name: Setup (tải tài nguyên)
+on:
+  workflow_dispatch:
+    inputs:
+      weights_url:
+        description: "Link tải trọng số MicroAST gốc (zip/tar/Google Drive) — để trống nếu repo MicroAST đã kèm"
+        default: ""
+      coco_count: { description: "Số ảnh COCO (content)", default: "20000" }
+      wikiart_count: { description: "Số ảnh WikiArt (style)", default: "20000" }
+      use_div2k: { description: "Thêm DIV2K (content nét cao)", default: "true" }
+      use_dtd: { description: "Thêm DTD (texture style)", default: "true" }
+permissions:
+  contents: write
+  actions: write
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEIGHTS_URL: ${{ inputs.weights_url || vars.MICROAST_WEIGHTS_URL }}
+      COCO_COUNT: ${{ inputs.coco_count }}
+      WIKIART_COUNT: ${{ inputs.wikiart_count }}
+      USE_DIV2K: ${{ inputs.use_div2k }}
+      USE_DTD: ${{ inputs.use_dtd }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - run: bash scripts/setup_resources.sh

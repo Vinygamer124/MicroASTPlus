@@ -1,0 +1,64 @@
+name: Automatic Training
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "Thời lượng mỗi round"
+        type: choice
+        default: "30"
+        options: ["30", "60", "detailed"]   # detailed = 300 phút train (giới hạn job 6h)
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: microast-plus-train
+  cancel-in-progress: false
+jobs:
+  train:
+    runs-on: ${{ vars.TRAIN_RUNNER || 'ubuntu-latest' }}   # đặt vars.TRAIN_RUNNER nếu có runner GPU
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Cài thư viện
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Tải tài nguyên + state
+        run: bash scripts/pull_resources.sh
+      - name: Train + báo cáo + ONNX
+        id: round
+        env:
+          DURATION: ${{ inputs.duration }}
+        run: |
+          case "$DURATION" in 30) export MINUTES=30;; 60) export MINUTES=60;; *) export MINUTES=300;; esac
+          bash scripts/run_round.sh
+      - name: Đẩy state + báo cáo lên Release
+        run: |
+          R=${{ steps.round.outputs.round }}
+          gh release view state >/dev/null 2>&1 || gh release create state --title "state" --notes "Checkpoint mới nhất (tự động)"
+          gh release upload state ckpt.tar.gz state.json --clobber
+          gh release delete "round-$R" --yes --cleanup-tag 2>/dev/null || true
+          FILES="out/report/report.md report_images.zip"
+          [ -f out/MicroAST-Plus.onnx ] && FILES="$FILES out/MicroAST-Plus.onnx"
+          gh release create "round-$R" $FILES --title "Round $R" --notes-file out/report/report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: round-${{ steps.round.outputs.round }}-report
+          path: |
+            out/report
+            out/MicroAST-Plus.onnx
+      - name: Kết thúc (xuất ONNX cuối)
+        if: steps.round.outputs.continue == 'false'
+        run: |
+          gh release delete microast-plus-final --yes --cleanup-tag 2>/dev/null || true
+          FILES="out/report/report.md report_images.zip"
+          [ -f out/MicroAST-Plus.onnx ] && FILES="$FILES out/MicroAST-Plus.onnx"
+          (cd out/models && zip -q ../../MicroAST-Plus-weights.zip *.pth)
+          gh release create microast-plus-final $FILES MicroAST-Plus-weights.zip --title "MicroAST-Plus (final)" --notes-file out/report/report.md
+      - name: Tự tạo workflow nối tiếp
+        if: steps.round.outputs.continue == 'true'
+        run: gh workflow run train.yml -f duration="${{ inputs.duration }}"
