@@ -3,7 +3,8 @@ pillow
 pyyaml
 requests
 tqdm
-datasets
+huggingface_hub
+pyarrow
 onnx
 onnxruntime
 gdown

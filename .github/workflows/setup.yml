@@ -6,7 +6,7 @@ on:
         description: "Link tải trọng số MicroAST gốc (zip/tar/Google Drive) — để trống nếu repo MicroAST đã kèm"
         default: ""
       coco_count: { description: "Số ảnh COCO (content)", default: "20000" }
-      wikiart_count: { description: "Số ảnh WikiArt (style)", default: "20000" }
+      wikiart_count: { description: "Số ảnh WikiArt (style)", default: "12000" }
       use_div2k: { description: "Thêm DIV2K (content nét cao)", default: "true" }
       use_dtd: { description: "Thêm DTD (texture style)", default: "true" }
 permissions:
@@ -23,6 +23,7 @@ jobs:
       WIKIART_COUNT: ${{ inputs.wikiart_count }}
       USE_DIV2K: ${{ inputs.use_div2k }}
       USE_DTD: ${{ inputs.use_dtd }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}   # tuỳ chọn; để trống vẫn chạy
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

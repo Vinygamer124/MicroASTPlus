@@ -37,12 +37,30 @@ def div2k(out, tmp):
             save(Image.open(zf.open(nm)), f"{out}/{os.path.basename(nm)[:-4]}.jpg", 768)
 
 def wikiart(n, out):
-    from datasets import load_dataset
+    """Tải trực tiếp các shard parquet (rải đều để đa dạng họa sĩ), không dùng streaming+shuffle (dễ treo)."""
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfApi, hf_hub_download
     os.makedirs(out, exist_ok=True)
-    ds = load_dataset("huggan/wikiart", split="train", streaming=True).shuffle(seed=0, buffer_size=2000)
-    for i, ex in enumerate(tqdm(ds, total=n, desc="wikiart")):
-        if i >= n: break
-        save(ex["image"], f"{out}/{i:06d}.jpg", 512)
+    files = sorted(f for f in HfApi().list_repo_files("huggan/wikiart", repo_type="dataset") if f.endswith(".parquet") and "train" in f)
+    print(f"wikiart: {len(files)} shard", flush=True)
+    per = 1100  # ~ảnh mỗi shard
+    k = max(1, min(len(files), -(-n // per)))
+    pick = [files[int(i * len(files) / k)] for i in range(k)]
+    got = 0
+    for fi, f in enumerate(pick):
+        if got >= n: break
+        path = hf_hub_download("huggan/wikiart", f, repo_type="dataset")
+        pf = pq.ParquetFile(path); take = min(per, n - got); cnt = 0
+        for batch in pf.iter_batches(batch_size=64, columns=["image"]):
+            for im in batch.column("image").to_pylist():
+                if cnt >= take: break
+                try:
+                    save(Image.open(io.BytesIO(im["bytes"])), f"{out}/{got:06d}.jpg", 512); got += 1; cnt += 1
+                except Exception as e: print("skip", e)
+            if cnt >= take: break
+        print(f"wikiart shard {fi+1}/{len(pick)} xong, tổng {got}/{n}", flush=True)
+        try: os.remove(os.path.realpath(path))
+        except Exception: pass
 
 def dtd(out, tmp):
     os.makedirs(out, exist_ok=True)
