@@ -28,6 +28,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default="third_party/MicroAST")
     ap.add_argument("--start", required=True, help="thư mục trọng số khởi đầu")
+    ap.add_argument("--orig", default="models_orig", help="MicroAST gốc (đóng băng) để neo màu")
     ap.add_argument("--ckpt", default=None, help="ckpt.pt để resume optimizer/step")
     ap.add_argument("--out", default="out/models")
     ap.add_argument("--minutes", type=float, required=True)
@@ -41,6 +42,9 @@ def main():
 
     model = Model(a.repo, a.start, dev).train()
     vgg = VGGFeats().to(dev).eval()
+    anchor = Model(a.repo, a.orig, dev).eval() if cfg.get("anchor_weight", 0) > 0 else None
+    if anchor is not None:
+        for p in anchor.parameters(): p.requires_grad = False
     lr = cfg["lr"] * cfg["lr_decay_per_round"] ** (a.round - 1)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     step = 0
@@ -72,12 +76,19 @@ def main():
         ld = detail_loss(o, c)
         oi = model.stylize(c, c)
         li = F.mse_loss(oi, c) + F.mse_loss(vgg(oi)[3], fc[3].detach())
+        lcol = color_loss(o, s)
+        if anchor is not None:
+            with torch.no_grad(): ref_o = anchor.stylize(c, s)
+            lan = lowfreq_anchor(o, ref_o)
+        else:
+            lan = torch.zeros((), device=dev)
         loss = (cfg["content_weight"] * lc + cfg["style_weight"] * ls
-                + cfg["identity_weight"] * li + cfg["detail_weight"] * ld)
+                + cfg["identity_weight"] * li + cfg["detail_weight"] * ld
+                + cfg.get("color_weight", 0) * lcol + cfg.get("anchor_weight", 0) * lan)
         opt.zero_grad(); loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
         opt.step(); step += 1; n += 1
-        for k, v in dict(total=loss, content=lc, style=ls, identity=li, detail=ld).items():
+        for k, v in dict(total=loss, content=lc, style=ls, identity=li, detail=ld, color=lcol, anchor=lan).items():
             sums[k] = sums.get(k, 0) + float(v)
         if step % 20 == 0:
             print(f"step {step} " + " ".join(f"{k}={v/n:.4f}" for k, v in sums.items()), flush=True)
@@ -88,7 +99,7 @@ def main():
                 total_steps=step, lr=lr, batch_size=cfg["batch_size"], crop=cfg["crop"],
                 params=model.n_params(), seconds=round(time.time() - t0),
                 mean_losses={k: v / max(n, 1) for k, v in sums.items()},
-                weights={k: cfg[k] for k in ["content_weight", "style_weight", "identity_weight", "detail_weight"]})
+                weights={k: cfg[k] for k in ["content_weight", "style_weight", "identity_weight", "detail_weight", "color_weight", "anchor_weight"]})
     json.dump(meta, open(os.path.join(os.path.dirname(a.out.rstrip("/")), "train_meta.json"), "w"), indent=2)
     print(meta)
 

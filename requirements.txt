@@ -8,3 +8,4 @@ pyarrow
 onnx
 onnxruntime
 gdown
+matplotlib

@@ -78,3 +78,34 @@ def load_img(path, max_side=None):
 
 def save_img(t, path):
     T.ToPILImage()(t[0].clamp(0, 1).cpu()).save(path)
+
+
+def gram(f):
+    b, c, h, w = f.shape
+    v = f.view(b, c, h * w)
+    return torch.bmm(v, v.transpose(1, 2)) / (c * h * w)
+
+
+def t2n(t):
+    """tensor (1,3,H,W) -> numpy HxWx3 float32."""
+    return t[0].detach().float().permute(1, 2, 0).cpu().numpy()
+
+
+def n2t(a, dev="cpu"):
+    return torch.from_numpy(a).permute(2, 0, 1).unsqueeze(0).contiguous().to(dev)
+
+
+_QS = torch.linspace(0.02, 0.98, 25)
+def color_loss(out, style):
+    """Khớp phân bố màu toàn cục với style: trung bình/độ lệch chuẩn + phân vị từng kênh RGB (chống ám màu)."""
+    b = out.shape[0]
+    o, s = out.reshape(b, 3, -1), style.reshape(b, 3, -1)
+    q = _QS.to(out)
+    qo = torch.quantile(o[:, :, ::4], q, dim=2)
+    qs = torch.quantile(s[:, :, ::4], q, dim=2)
+    ms, ss = s.mean(2), s.std(2)
+    return F.l1_loss(qo, qs.detach()) + F.l1_loss(o.mean(2), ms.detach()) + F.l1_loss(o.std(2), ss.detach())
+
+def lowfreq_anchor(out, ref, k=16):
+    """Giữ MÀU/ánh sáng tần số thấp giống model gốc (đã khớp style tốt), cho phép tự do ở chi tiết."""
+    return F.l1_loss(F.avg_pool2d(out, k), F.avg_pool2d(ref, k).detach())

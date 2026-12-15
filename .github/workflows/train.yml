@@ -42,7 +42,7 @@ jobs:
           gh release view state >/dev/null 2>&1 || gh release create state --title "state" --notes "Checkpoint mới nhất (tự động)"
           gh release upload state ckpt.tar.gz state.json --clobber
           gh release delete "round-$R" --yes --cleanup-tag 2>/dev/null || true
-          FILES="out/report/report.md report_images.zip"
+          FILES="out/report/report.md out/report/metrics.csv report_images.zip"
           [ -f out/MicroAST-Plus.onnx ] && FILES="$FILES out/MicroAST-Plus.onnx"
           gh release create "round-$R" $FILES --title "Round $R" --notes-file out/report/report.md
       - uses: actions/upload-artifact@v4
@@ -55,7 +55,7 @@ jobs:
         if: steps.round.outputs.continue == 'false'
         run: |
           gh release delete microast-plus-final --yes --cleanup-tag 2>/dev/null || true
-          FILES="out/report/report.md report_images.zip"
+          FILES="out/report/report.md out/report/metrics.csv report_images.zip"
           [ -f out/MicroAST-Plus.onnx ] && FILES="$FILES out/MicroAST-Plus.onnx"
           (cd out/models && zip -q ../../MicroAST-Plus-weights.zip *.pth)
           gh release create microast-plus-final $FILES MicroAST-Plus-weights.zip --title "MicroAST-Plus (final)" --notes-file out/report/report.md

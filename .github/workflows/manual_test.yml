@@ -1,0 +1,50 @@
+name: Manual Test (gốc vs Plus, độ phân giải gốc)
+on:
+  workflow_dispatch:
+    inputs:
+      weights:
+        description: "Trọng số Plus: latest = round mới nhất, final = bản cuối đã dừng"
+        type: choice
+        default: latest
+        options: [latest, final]
+      content_url:
+        description: "(Tuỳ chọn) URL ảnh nội dung — để trống nếu đã upload vào manual_test/content/"
+        default: ""
+      style_url:
+        description: "(Tuỳ chọn) URL ảnh style/tham chiếu — để trống nếu đã upload vào manual_test/style/"
+        default: ""
+      alpha:
+        description: "Cường độ style 0–1 (mặc định lấy config.yml)"
+        default: ""
+permissions:
+  contents: read
+  actions: read
+jobs:
+  manual:
+    runs-on: ${{ vars.TRAIN_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CONTENT_URL: ${{ inputs.content_url }}
+      STYLE_URL: ${{ inputs.style_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Cài thư viện
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Tải trọng số + ảnh từ URL
+        run: |
+          bash scripts/pull_models.sh "${{ inputs.weights }}"
+          bash scripts/fetch_inputs.sh
+      - name: Chạy so sánh ở độ phân giải gốc
+        run: |
+          ALPHA="${{ inputs.alpha }}"
+          python src/manual_test.py --weights_label "${{ inputs.weights }}" ${ALPHA:+--alpha "$ALPHA"}
+          { echo "## Manual test"; head -c 60000 out/manual/report_manual.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual-test-${{ github.run_number }}
+          path: out/manual

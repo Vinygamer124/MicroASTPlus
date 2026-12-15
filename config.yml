@@ -11,14 +11,27 @@ train:
   style_weight: 8.0
   identity_weight: 5.0
   detail_weight: 6.0   # loss chống mờ (khớp biên/Laplacian của ảnh nội dung)
+  color_weight: 10.0   # loss khớp phân bố màu với style (chống ám màu / lệch style)
+  anchor_weight: 8.0   # neo màu+sáng tần số thấp về model GỐC (0 = tắt; tốn thêm 1 lượt forward)
   save_every_min: 5
   workers: 2
 stop:                  # điều kiện "đã chi tiết, bớt AI" (proxy đo được)
   target_sharp_gain: 1.35     # độ sắc nét TB mới / MicroAST gốc
   max_artifact_delta: 0.05    # chênh log-phổ tần số cao (lưới/răng cưa) so với gốc
   max_style_ratio: 1.30       # khoảng cách style mới / gốc không được tệ hơn quá mức này
+  max_color_ratio: 1.15       # Wasserstein màu mới / gốc (tiêu chí thứ 4: không ám màu)
+  require_sharp: false        # false = KHÔNG bắt buộc độ nét Sobel ≥ target để dừng (Plus đã chi tiết/sâu hơn theo mắt)
   plateau_patience: 3         # 0 = tắt; dừng nếu N round liền không tiến bộ >2%
   max_rounds: 0               # 0 = không giới hạn
 eval:
   pairs: 20
-  max_side: 512
+  max_side: 512            # report mỗi round chạy ảnh ≤512px cho nhanh (manual test thì chạy độ phân giải GỐC)
+  panels: [panel, detail, diff]   # 3 loại ảnh mỗi cặp: 4 cột | crop 100% | biên+FFT+chênh lệch
+  detail_crop: 128         # cạnh vùng crop 100% (px)
+manual:                    # workflow Manual Test (ảnh bạn tự upload)
+  alpha: 1.0               # cường độ style (1.0 = đầy đủ)
+  multiple: 8              # đệm đến bội số này rồi CẮT LẠI đúng kích thước gốc
+  max_pixels: 8000000      # vượt ngưỡng này thì chạy theo ô (vẫn độ phân giải gốc)
+  tile: 1024
+  overlap: 128
+  metric_side: 1024        # CHỈ dùng khi tính chỉ số VGG (ảnh xuất ra vẫn nguyên độ phân giải)
