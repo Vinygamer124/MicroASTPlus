@@ -37,7 +37,7 @@ def main():
             rows.append(r)
             thumb = F.interpolate(s, size=c.shape[2:], mode="bilinear") if False else torch.nn.functional.interpolate(s, size=c.shape[2:], mode="bilinear", align_corners=False)
             panel = torch.cat([c, thumb, oo, on], dim=3)
-            save_img(panel, f"{a.out}/images/pair_{i+1:02d}_[nội dung|style|MicroAST gốc|MicroAST-Plus].jpg")
+            save_img(panel, f"{a.out}/images/pair_{i+1:02d}.jpg")
     m = lambda k: sum(r[k] for r in rows) / len(rows)
     gain = sum(r["sharp_new"] / max(r["sharp_orig"], 1e-8) for r in rows) / len(rows)
     art_delta = m("art_new") - m("art_orig")
@@ -76,7 +76,7 @@ def main():
     L += [f"| {h['round']} | {h['sharp_gain']:.3f} | {h['art_delta']:+.3f} | {h['style_ratio']:.3f} |" for h in hist]
     L += ["", "## Chi tiết từng cặp", "", "| # | Nét gốc | Nét mới | Artifact gốc | Artifact mới | Style gốc | Style mới |", "|---|---|---|---|---|---|---|"]
     L += [f"| {r['pair']} | {r['sharp_orig']:.4f} | {r['sharp_new']:.4f} | {r['art_orig']:.3f} | {r['art_new']:.3f} | {r['style_orig']:.4f} | {r['style_new']:.4f} |" for r in rows]
-    L += ["", "## 20 ảnh so sánh (nội dung | style | MicroAST gốc | MicroAST-Plus)", "", "Xem thư mục `images/` trong gói báo cáo.", ""]
+    L += ["", "## 20 ảnh so sánh (nội dung | style | MicroAST gốc | MicroAST-Plus)", "", "Xem thư mục `images/` trong gói báo cáo (pair_01.jpg … pair_20.jpg, mỗi ảnh gồm 4 cột như trên).", ""]
     open(f"{a.out}/report.md", "w").write("\n".join(L))
     print("\n".join(L[:20]))
     gh = os.environ.get("GITHUB_OUTPUT")
