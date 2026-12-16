@@ -5,23 +5,27 @@ train:
   crop: 256            # kích thước crop khi huấn luyện
   resize_min: 320      # ảnh được resize cạnh ngắn ngẫu nhiên trong [resize_min, resize_max]
   resize_max: 512
-  lr: 0.00005          # lr round 1
-  lr_decay_per_round: 0.9
+  lr: 0.0001           # lr round 1 (v2: tăng, vì mỗi round chỉ ~150 bước)
+  lr_decay_per_round: 0.97
+  min_lr: 0.00004      # sàn lr: không để tụt xuống ~1e-5 như round 14
+  native_prob: 0.6     # xác suất crop ở độ phân giải gốc (không resize)
+  hf_weight: 15.0      # hinge chi tiết cục bộ so với model gốc (một chiều)
+  gram_weight: 2.0     # Gram relu2_1/relu3_1
   content_weight: 1.0
   style_weight: 8.0
-  identity_weight: 5.0
+  identity_weight: 2.0
   detail_weight: 6.0   # loss chống mờ (khớp biên/Laplacian của ảnh nội dung)
   color_weight: 10.0   # loss khớp phân bố màu với style (chống ám màu / lệch style)
   anchor_weight: 8.0   # neo màu+sáng tần số thấp về model GỐC (0 = tắt; tốn thêm 1 lượt forward)
   save_every_min: 5
   workers: 2
 stop:                  # điều kiện "đã chi tiết, bớt AI" (proxy đo được)
-  target_sharp_gain: 1.35     # độ sắc nét TB mới / MicroAST gốc
+  target_sharp_gain: 1.0      # độ sắc nét TB mới / MicroAST gốc
   max_artifact_delta: 0.05    # chênh log-phổ tần số cao (lưới/răng cưa) so với gốc
   max_style_ratio: 1.30       # khoảng cách style mới / gốc không được tệ hơn quá mức này
   max_color_ratio: 1.15       # Wasserstein màu mới / gốc (tiêu chí thứ 4: không ám màu)
-  require_sharp: false        # false = KHÔNG bắt buộc độ nét Sobel ≥ target để dừng (Plus đã chi tiết/sâu hơn theo mắt)
-  plateau_patience: 3         # 0 = tắt; dừng nếu N round liền không tiến bộ >2%
+  require_sharp: true         # false = KHÔNG bắt buộc độ nét Sobel ≥ target để dừng (Plus đã chi tiết/sâu hơn theo mắt)
+  plateau_patience: 6         # 0 = tắt; dừng nếu N round liền không tiến bộ >2%
   max_rounds: 0               # 0 = không giới hạn
 eval:
   pairs: 20

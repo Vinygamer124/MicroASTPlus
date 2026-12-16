@@ -109,3 +109,43 @@ def color_loss(out, style):
 def lowfreq_anchor(out, ref, k=16):
     """Giữ MÀU/ánh sáng tần số thấp giống model gốc (đã khớp style tốt), cho phép tự do ở chi tiết."""
     return F.l1_loss(F.avg_pool2d(out, k), F.avg_pool2d(ref, k).detach())
+
+
+# ===================== v2: loss chống mất nét =====================
+def lap_bands(x, n=3):
+    """Tách ảnh thành n dải tần (Laplacian pyramid, bỏ dải thấp nhất)."""
+    bands, cur = [], x
+    for _ in range(n):
+        low = F.avg_pool2d(cur, 2)
+        up = F.interpolate(low, size=cur.shape[-2:], mode="bilinear", align_corners=False)
+        bands.append(cur - up); cur = low
+    return bands
+
+def hf_hinge_loss(out, ref, content, pool=8, edge_thr=0.08, margin=1.0):
+    """MỘT CHIỀU: chỉ phạt khi năng lượng chi tiết CỤC BỘ của out < ref (model gốc), ở từng dải tần.
+    Chỉ tính ở vùng content có biên (mask) -> không học lại nhiễu ở vùng phẳng. Dùng sai số tương đối
+    nên gradient không bị chìm so với style/identity."""
+    w = (F.avg_pool2d(sobel_mag(content).detach(), pool) / edge_thr).clamp(0, 1)
+    l = 0.0
+    for bo, br in zip(lap_bands(out), lap_bands(ref.detach())):
+        eo = F.avg_pool2d(bo.abs().mean(1, keepdim=True), pool)
+        er = F.avg_pool2d(br.abs().mean(1, keepdim=True), pool)
+        wi = F.interpolate(w, size=eo.shape[-2:], mode="bilinear", align_corners=False)
+        l = l + (F.relu(margin * er - eo) / (er + 5e-3) * wi).mean()
+    return l
+
+def charbonnier(a, b):
+    return ((a - b) ** 2 + 1e-6).sqrt().mean()
+
+def grad_l1(a, b):
+    dx = lambda t: t[..., :, 1:] - t[..., :, :-1]
+    dy = lambda t: t[..., 1:, :] - t[..., :-1, :]
+    return F.l1_loss(dx(a), dx(b).detach()) + F.l1_loss(dy(a), dy(b).detach())
+
+def gram_loss(fo, fs, layers=(1, 2)):
+    """Gram tương đối ở relu2_1/relu3_1 (chỉ số 'texture Gram' trong báo cáo đang thua gốc)."""
+    t = 0.0
+    for i in layers:
+        go, gs = gram(fo[i]), gram(fs[i]).detach()
+        t = t + F.mse_loss(go, gs) / (gs.pow(2).mean() + 1e-8)
+    return t
