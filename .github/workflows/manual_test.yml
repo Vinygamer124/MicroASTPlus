@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}
+      TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
       CONTENT_URL: ${{ inputs.content_url }}
       STYLE_URL: ${{ inputs.style_url }}
     steps:
