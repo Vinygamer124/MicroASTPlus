@@ -1,0 +1,38 @@
+name: Export ONNX
+on:
+  workflow_dispatch:
+    inputs:
+      weights:
+        description: "latest = round đã xong gần nhất, final = bản cuối"
+        type: choice
+        default: latest
+        options: [latest, final]
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Cài thư viện
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Tải trọng số
+        run: bash scripts/pull_models.sh "${{ inputs.weights }}"
+      - name: Xuất + kiểm tra ONNX
+        run: python src/export_onnx.py --models state/models --out out/MicroAST-Plus.onnx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicroAST-Plus-onnx-${{ inputs.weights }}
+          path: out/MicroAST-Plus.onnx
+          if-no-files-found: error
+      - name: Đẩy lên Release onnx-latest
+        run: |
+          gh release view onnx-latest >/dev/null 2>&1 || gh release create onnx-latest --title "ONNX mới nhất" --notes "Xuất thủ công"
+          gh release upload onnx-latest out/MicroAST-Plus.onnx --clobber

@@ -1,4 +1,4 @@
-import argparse, json, os, random, time, yaml, torch, torch.nn.functional as F
+import argparse, json, math, os, random, time, yaml, torch, torch.nn.functional as F
 import torchvision.transforms as T
 from PIL import Image
 from torch.utils.data import Dataset, DataLoader
@@ -18,14 +18,8 @@ class Pairs(Dataset):
                 im = Image.open(path).convert("RGB"); break
             except Exception:
                 path = random.choice(self.c)
-        cr = self.cfg["crop"]
-        if random.random() < self.cfg.get("native_prob", 0.0):
-            # crop ở độ phân giải GỐC: giữ nguyên chi tiết mịn, khớp lúc suy luận ảnh full-res
-            tf = T.Compose([T.Resize(cr) if min(im.size) < cr else T.Lambda(lambda x: x),
-                            T.RandomCrop(cr), T.RandomHorizontalFlip(), T.ToTensor()])
-        else:
-            r = random.randint(self.cfg["resize_min"], self.cfg["resize_max"])
-            tf = T.Compose([T.Resize(r), T.RandomCrop(cr), T.RandomHorizontalFlip(), T.ToTensor()])
+        r = random.randint(self.cfg["resize_min"], self.cfg["resize_max"])
+        tf = T.Compose([T.Resize(r), T.RandomCrop(self.cfg["crop"]), T.RandomHorizontalFlip(), T.ToTensor()])
         return tf(im)
     def __getitem__(self, i):
         return self._get(random.choice(self.c)), self._get(random.choice(self.s))
@@ -51,11 +45,13 @@ def main():
     anchor = Model(a.repo, a.orig, dev).eval() if cfg.get("anchor_weight", 0) > 0 else None
     if anchor is not None:
         for p in anchor.parameters(): p.requires_grad = False
-    lr = max(cfg["lr"] * cfg["lr_decay_per_round"] ** (a.round - 1), cfg.get("min_lr", 0.0))
+    lr = cfg["lr"]   # cosine trong từng round, không tắt dần theo số round
+    lr_min = lr * cfg.get("lr_min_ratio", 0.2)
+    id_every = max(int(cfg.get("identity_every", 1)), 1)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     step = 0
     if a.ckpt and os.path.exists(a.ckpt):
-        ck = torch.load(a.ckpt, map_location=dev, weights_only=False)
+        ck = torch.load(a.ckpt, map_location=dev)
         for n in ["content_encoder", "style_encoder", "modulator", "decoder"]:
             getattr(model, n).load_state_dict(ck[n])
         try: opt.load_state_dict(ck["opt"])
@@ -75,32 +71,40 @@ def main():
     for c, s in dl:
         if time.time() - t0 > a.minutes * 60: break
         c, s = c.to(dev), s.to(dev)
+        frac = min((time.time() - t0) / (a.minutes * 60), 1.0)
+        for g in opt.param_groups:
+            g["lr"] = lr_min + 0.5 * (lr - lr_min) * (1 + math.cos(math.pi * frac))
         o = model.stylize(c, s)
         fo, fc, fs = vgg(o), vgg(c), vgg(s)
         lc = F.mse_loss(fo[3], fc[3].detach())
         ls = style_dist(fo, [x.detach() for x in fs])
         ld = detail_loss(o, c)
-        oi = model.stylize(c, c)
-        li = charbonnier(oi, c) + F.mse_loss(vgg(oi)[3], fc[3].detach()) + grad_l1(oi, c)
+        do_id = step % id_every == 0   # nhánh tốn thời gian, chỉ chạy định kỳ
+        if do_id:
+            oi = model.stylize(c, c)
+            li = F.mse_loss(oi, c) + F.mse_loss(vgg(oi)[3], fc[3].detach())
+        else:
+            li = torch.zeros((), device=dev)
         lcol = color_loss(o, s)
-        lg = gram_loss(fo, fs)
         if anchor is not None:
             with torch.no_grad(): ref_o = anchor.stylize(c, s)
             lan = lowfreq_anchor(o, ref_o)
-            lh = hf_hinge_loss(o, ref_o, c)
         else:
-            lan = lh = torch.zeros((), device=dev)
+            ref_o = c
+            lan = torch.zeros((), device=dev)
+        extra = dict(hf=hf_loss(o, c), gram=gram_loss(fo, fs), range=range_loss(o),
+                     flat=flat_loss(o, ref_o, c), sat=saturation_loss(o, s))
         loss = (cfg["content_weight"] * lc + cfg["style_weight"] * ls
-                + cfg["identity_weight"] * li + cfg["detail_weight"] * ld
-                + cfg.get("color_weight", 0) * lcol + cfg.get("anchor_weight", 0) * lan
-                + cfg.get("hf_weight", 0) * lh + cfg.get("gram_weight", 0) * lg)
+                + cfg["identity_weight"] * id_every * li + cfg["detail_weight"] * ld
+                + cfg.get("color_weight", 0) * lcol + cfg.get("anchor_weight", 0) * lan)
+        loss = loss + sum(cfg.get(k + "_weight", 0) * v for k, v in extra.items())
         opt.zero_grad(); loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
         opt.step(); step += 1; n += 1
-        for k, v in dict(total=loss, content=lc, style=ls, identity=li, detail=ld, color=lcol, anchor=lan, hf=lh, gram=lg).items():
-            sums[k] = sums.get(k, 0) + float(v)
+        for k, v in dict(total=loss, content=lc, style=ls, identity=li, detail=ld, color=lcol, anchor=lan, **extra).items():
+            sums[k] = sums.get(k, 0) + float(v.detach()) * (id_every if k == "identity" else 1)
         if step % 20 == 0:
-            print(f"step {step} " + " ".join(f"{k}={v/n:.4f}" for k, v in sums.items()), flush=True)
+            print(f"step {step} {(time.time() - t0) / n:.2f}s/step " + " ".join(f"{k}={v/n:.4f}" for k, v in sums.items()), flush=True)
         if time.time() - last_save > cfg["save_every_min"] * 60:
             save(); last_save = time.time()
     save()
@@ -108,7 +112,7 @@ def main():
                 total_steps=step, lr=lr, batch_size=cfg["batch_size"], crop=cfg["crop"],
                 params=model.n_params(), seconds=round(time.time() - t0),
                 mean_losses={k: v / max(n, 1) for k, v in sums.items()},
-                weights={k: cfg[k] for k in ["content_weight", "style_weight", "identity_weight", "detail_weight", "color_weight", "anchor_weight", "hf_weight", "gram_weight"]})
+                weights={k: v for k, v in cfg.items() if k.endswith("_weight")})
     json.dump(meta, open(os.path.join(os.path.dirname(a.out.rstrip("/")), "train_meta.json"), "w"), indent=2)
     print(meta)
 

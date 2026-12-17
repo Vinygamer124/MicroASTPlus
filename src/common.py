@@ -111,41 +111,39 @@ def lowfreq_anchor(out, ref, k=16):
     return F.l1_loss(F.avg_pool2d(out, k), F.avg_pool2d(ref, k).detach())
 
 
-# ===================== v2: loss chống mất nét =====================
-def lap_bands(x, n=3):
-    """Tách ảnh thành n dải tần (Laplacian pyramid, bỏ dải thấp nhất)."""
-    bands, cur = [], x
-    for _ in range(n):
-        low = F.avg_pool2d(cur, 2)
-        up = F.interpolate(low, size=cur.shape[-2:], mode="bilinear", align_corners=False)
-        bands.append(cur - up); cur = low
-    return bands
+_LAP = torch.tensor([[0., 1., 0.], [1., -4., 1.], [0., 1., 0.]]).view(1, 1, 3, 3)
+def laplacian(x):
+    return F.conv2d(F.pad(gray(x), (1, 1, 1, 1), mode="reflect"), _LAP.to(x))
 
-def hf_hinge_loss(out, ref, content, pool=8, edge_thr=0.08, margin=1.0):
-    """MỘT CHIỀU: chỉ phạt khi năng lượng chi tiết CỤC BỘ của out < ref (model gốc), ở từng dải tần.
-    Chỉ tính ở vùng content có biên (mask) -> không học lại nhiễu ở vùng phẳng. Dùng sai số tương đối
-    nên gradient không bị chìm so với style/identity."""
-    w = (F.avg_pool2d(sobel_mag(content).detach(), pool) / edge_thr).clamp(0, 1)
-    l = 0.0
-    for bo, br in zip(lap_bands(out), lap_bands(ref.detach())):
-        eo = F.avg_pool2d(bo.abs().mean(1, keepdim=True), pool)
-        er = F.avg_pool2d(br.abs().mean(1, keepdim=True), pool)
-        wi = F.interpolate(w, size=eo.shape[-2:], mode="bilinear", align_corners=False)
-        l = l + (F.relu(margin * er - eo) / (er + 5e-3) * wi).mean()
-    return l
+def hf_loss(out, content):
+    """Chỉ phạt khi chi tiết mịn của ảnh ra YẾU hơn ảnh nội dung."""
+    a = F.avg_pool2d(laplacian(out).abs(), 8)
+    b = F.avg_pool2d(laplacian(content).abs(), 8)
+    return F.relu(b - a).mean()
 
-def charbonnier(a, b):
-    return ((a - b) ** 2 + 1e-6).sqrt().mean()
+def gram_loss(fo, fs):
+    # relu2_1, relu3_1; nhân 1000 để cùng cỡ với các loss khác
+    return 1000 * sum(F.mse_loss(gram(fo[i]), gram(fs[i]).detach()) for i in (1, 2))
 
-def grad_l1(a, b):
-    dx = lambda t: t[..., :, 1:] - t[..., :, :-1]
-    dy = lambda t: t[..., 1:, :] - t[..., :-1, :]
-    return F.l1_loss(dx(a), dx(b).detach()) + F.l1_loss(dy(a), dy(b).detach())
+def range_loss(out):
+    """Phạt điểm ảnh vượt [0,1] (viền cháy sáng/tối)."""
+    return (F.relu(-out) + F.relu(out - 1)).mean()
 
-def gram_loss(fo, fs, layers=(1, 2)):
-    """Gram tương đối ở relu2_1/relu3_1 (chỉ số 'texture Gram' trong báo cáo đang thua gốc)."""
-    t = 0.0
-    for i in layers:
-        go, gs = gram(fo[i]), gram(fs[i]).detach()
-        t = t + F.mse_loss(go, gs) / (gs.pow(2).mean() + 1e-8)
-    return t
+def _highpass(x):
+    return x - F.avg_pool2d(x, 5, 1, 2, count_include_pad=False)
+
+def flat_loss(out, ref, content):
+    """Ở vùng phẳng của ảnh nội dung, không cho nhiễu hạt nhiều hơn model gốc."""
+    edge = F.avg_pool2d(sobel_mag(content), 9, 1, 4, count_include_pad=False)
+    mask = torch.exp(-edge / 0.15)
+    extra = F.relu(_highpass(out).abs() - _highpass(ref).abs().detach())
+    return (mask * extra).mean()
+
+def saturation_loss(out, style):
+    """Khớp độ rực màu (hai trục đối màu) với ảnh style."""
+    def stats(x):
+        r, g, b = x[:, 0], x[:, 1], x[:, 2]
+        o = torch.stack([r - g, 0.5 * (r + g) - b], 1).flatten(2)
+        return o.mean(2), o.std(2)
+    (ma, sa), (mb, sb) = stats(out), stats(style)
+    return F.l1_loss(ma, mb.detach()) + F.l1_loss(sa, sb.detach())

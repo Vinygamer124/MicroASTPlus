@@ -5,18 +5,20 @@ train:
   crop: 256            # kích thước crop khi huấn luyện
   resize_min: 320      # ảnh được resize cạnh ngắn ngẫu nhiên trong [resize_min, resize_max]
   resize_max: 512
-  lr: 0.0001           # lr round 1 (v2: tăng, vì mỗi round chỉ ~150 bước)
-  lr_decay_per_round: 0.97
-  min_lr: 0.00004      # sàn lr: không để tụt xuống ~1e-5 như round 14
-  native_prob: 0.6     # xác suất crop ở độ phân giải gốc (không resize)
-  hf_weight: 15.0      # hinge chi tiết cục bộ so với model gốc (một chiều)
-  gram_weight: 2.0     # Gram relu2_1/relu3_1
+  lr: 0.00005          # lr đỉnh của mỗi round (giảm theo cosine trong round)
+  lr_min_ratio: 0.2    # lr cuối round = lr * tỉ lệ này
+  identity_every: 4    # nhánh identity chạy 1/4 số bước (nhanh hơn)
   content_weight: 1.0
   style_weight: 8.0
   identity_weight: 2.0
   detail_weight: 6.0   # loss chống mờ (khớp biên/Laplacian của ảnh nội dung)
-  color_weight: 10.0   # loss khớp phân bố màu với style (chống ám màu / lệch style)
-  anchor_weight: 8.0   # neo màu+sáng tần số thấp về model GỐC (0 = tắt; tốn thêm 1 lượt forward)
+  color_weight: 60.0   # loss khớp phân bố màu với style (chống ám màu / lệch style)
+  anchor_weight: 40.0   # neo màu+sáng tần số thấp về model GỐC (0 = tắt; tốn thêm 1 lượt forward)
+  hf_weight: 15.0      # giữ chi tiết mịn
+  gram_weight: 2.0     # texture theo style
+  range_weight: 50.0   # chống điểm ảnh vượt [0,1]
+  flat_weight: 20.0    # chống nhiễu vùng phẳng
+  sat_weight: 20.0     # khớp độ rực màu
   save_every_min: 5
   workers: 2
 stop:                  # điều kiện "đã chi tiết, bớt AI" (proxy đo được)
@@ -24,8 +26,8 @@ stop:                  # điều kiện "đã chi tiết, bớt AI" (proxy đo �
   max_artifact_delta: 0.05    # chênh log-phổ tần số cao (lưới/răng cưa) so với gốc
   max_style_ratio: 1.30       # khoảng cách style mới / gốc không được tệ hơn quá mức này
   max_color_ratio: 1.15       # Wasserstein màu mới / gốc (tiêu chí thứ 4: không ám màu)
-  require_sharp: true         # false = KHÔNG bắt buộc độ nét Sobel ≥ target để dừng (Plus đã chi tiết/sâu hơn theo mắt)
-  plateau_patience: 6         # 0 = tắt; dừng nếu N round liền không tiến bộ >2%
+  require_sharp: false        # false = KHÔNG bắt buộc độ nét Sobel ≥ target để dừng (Plus đã chi tiết/sâu hơn theo mắt)
+  plateau_patience: 6   # 0 = tắt; dừng nếu N round liền điểm tổng hợp không tốt hơn 1%
   max_rounds: 0               # 0 = không giới hạn
 eval:
   pairs: 20

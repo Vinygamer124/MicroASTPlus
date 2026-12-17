@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 360
     env:
       GH_TOKEN: ${{ github.token }}
-      TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,13 +29,25 @@ jobs:
           pip install -r requirements.txt
       - name: Tải tài nguyên + state
         run: bash scripts/pull_resources.sh
-      - name: Train + báo cáo + ONNX
-        id: round
+      - name: Train
         env:
           DURATION: ${{ inputs.duration }}
         run: |
           case "$DURATION" in 30) export MINUTES=30;; 60) export MINUTES=60;; *) export MINUTES=300;; esac
-          bash scripts/run_round.sh
+          bash scripts/run_round.sh train
+      - name: Xuất ONNX sớm
+        continue-on-error: true
+        run: python src/export_onnx.py --models out/models --out out/MicroAST-Plus.onnx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onnx-early-${{ github.run_number }}
+          path: out/MicroAST-Plus.onnx
+          if-no-files-found: warn
+      - name: Báo cáo + đóng gói
+        id: round
+        env:
+          DURATION: ${{ inputs.duration }}
+        run: bash scripts/run_round.sh report
       - name: Đẩy state + báo cáo lên Release
         run: |
           R=${{ steps.round.outputs.round }}

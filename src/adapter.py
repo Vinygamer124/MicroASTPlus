@@ -20,7 +20,7 @@ def _find(models_dir, name):
     return sorted(c)[-1]  # ưu tiên iter lớn nhất theo tên
 
 def _load_sd(path, device):
-    sd = torch.load(path, map_location=device, weights_only=False)
+    sd = torch.load(path, map_location=device)
     if isinstance(sd, dict) and "state_dict" in sd: sd = sd["state_dict"]
     return sd
 

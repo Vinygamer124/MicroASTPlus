@@ -61,17 +61,18 @@ def main():
     n_win = sum(v["verdict"] > 0 for v in agg.values()); n_lose = sum(v["verdict"] < 0 for v in agg.values())
     hist = state.get("history", []) + [dict(round=rnd, sharp_gain=gain, art_delta=art_delta, style_ratio=style_ratio,
                                             color_ratio=color_ratio, wins=n_win, losses=n_lose)]
+    ratio = lambda k: agg[k]["new"] / max(agg[k]["orig"], 1e-8)
+    # điểm tổng hợp, càng thấp càng tốt
+    total = float(np.mean([style_ratio, color_ratio, ratio("flat_noise"), ratio("colorfulness"), 1 / max(gain, 1e-8)]))
+    hist[-1]["score"] = total
     crit = [("độ nét", ok_gain or not need_sharp), ("artifact", ok_art), ("giữ style", ok_style), ("màu (ám màu)", ok_color)]
     done, reason = False, "chưa đạt: " + ", ".join(n for n, k in crit if not k)
     if all(k for _, k in crit): done, reason = True, "đạt đủ tiêu chí (" + ("nét, " if need_sharp else "") + "ít artifact AI, giữ style, không ám màu)"
     pat = sc["plateau_patience"]
-    if not done and pat and len(hist) > pat:
-        if need_sharp:   # theo dõi độ nét (cao hơn = tốt)
-            stalled = max(h["sharp_gain"] for h in hist[-pat:]) < hist[-pat - 1]["sharp_gain"] * 1.02
-        else:            # theo dõi ám màu (thấp hơn = tốt)
-            stalled = min(h.get("color_ratio", 9e9) for h in hist[-pat:]) > hist[-pat - 1].get("color_ratio", 9e9) * 0.98
-        if stalled:
-            done, reason = True, f"plateau: {pat} round liền không tiến bộ >2%"
+    scores = [h["score"] for h in hist if "score" in h]
+    if not done and pat and len(scores) > pat:
+        if min(scores[-pat:]) > min(scores[:-pat]) * 0.99:
+            done, reason = True, f"plateau: {pat} round liền điểm tổng hợp không tốt hơn 1%"
     if not done and sc["max_rounds"] and rnd >= sc["max_rounds"]:
         done, reason = True, "đạt max_rounds"
     state.update(history=hist, round=rnd, finished=done)
@@ -106,6 +107,7 @@ def main():
          f"| Khoảng cách style (VGG) | {agg['style']['orig']:.4f} | {agg['style']['new']:.4f} | tỉ lệ ≤ {sc['max_style_ratio']} (đang {style_ratio:.3f}) {'✅' if ok_style else '❌'} |",
          f"| Phân bố màu vs style (Wasserstein) | {agg['color_wass']['orig']:.4f} | {agg['color_wass']['new']:.4f} | tỉ lệ ≤ {sc.get('max_color_ratio')} (đang {color_ratio:.3f}) {'✅' if ok_color else '❌'} |",
          f"| (độ nét {'bắt buộc' if need_sharp else 'KHÔNG bắt buộc'}) | | | |", "",
+         f"Điểm tổng hợp (thấp hơn = tốt): **{total:.4f}**", "",
          f"**Quyết định:** {'DỪNG — ' if done else 'TIẾP TỤC round sau — '}{reason}", "",
          f"## Bảng 16 chỉ số mở rộng — Plus tốt hơn {n_win} · kém hơn {n_lose} · ngang {len(ms)-n_win-n_lose}", "",
          "| Nhóm | Chỉ số | Hướng tốt | Gốc | Plus | Thắng/Thua (cặp) | KQ |", "|---|---|---|---|---|---|---|"]
