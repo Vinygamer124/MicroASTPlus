@@ -20,7 +20,12 @@ def _find(models_dir, name):
     return sorted(c)[-1]  # ưu tiên iter lớn nhất theo tên
 
 def _load_sd(path, device):
-    sd = torch.load(path, map_location=device)
+    # Trọng số gốc MicroAST lưu định dạng cũ (trước PyTorch 1.6) -> cần weights_only=False.
+    # Chỉ dùng cho file tin cậy (tải từ repo/model của chính dự án).
+    try:
+        sd = torch.load(path, map_location=device, weights_only=False)
+    except TypeError:  # PyTorch cũ chưa có tham số weights_only
+        sd = torch.load(path, map_location=device)
     if isinstance(sd, dict) and "state_dict" in sd: sd = sd["state_dict"]
     return sd
 

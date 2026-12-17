@@ -51,7 +51,7 @@ def main():
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     step = 0
     if a.ckpt and os.path.exists(a.ckpt):
-        ck = torch.load(a.ckpt, map_location=dev)
+        ck = torch.load(a.ckpt, map_location=dev, weights_only=False)  # ckpt do chính dự án lưu
         for n in ["content_encoder", "style_encoder", "modulator", "decoder"]:
             getattr(model, n).load_state_dict(ck[n])
         try: opt.load_state_dict(ck["opt"])
